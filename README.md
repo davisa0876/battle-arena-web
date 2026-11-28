@@ -101,6 +101,10 @@ npm test
 npm run build
 ```
 
+## AWS deployment
+
+The production build is deployed to S3 and CloudFront by the manual GitHub Actions workflow `Deploy web to AWS`. See [`docs/AWS_DEPLOYMENT.md`](docs/AWS_DEPLOYMENT.md).
+
 ## Docker (production build)
 
 The sibling infra Compose environment builds this app (`vite build`) and serves it with Nginx, standing in for S3 + CloudFront:

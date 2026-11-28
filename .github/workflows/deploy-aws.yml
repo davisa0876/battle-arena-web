@@ -1,0 +1,158 @@
+name: Deploy web to AWS
+
+# Manual deployment only. Procedure and limitations: docs/AWS_DEPLOYMENT.md
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-aws-web
+  cancel-in-progress: false
+
+# Identifiers of the existing AWS resources. None of these are secrets.
+env:
+  AWS_REGION: us-east-1
+  AWS_ROLE_ARN: arn:aws:iam::555703939808:role/BattleArena-Web-Deploy
+  S3_BUCKET: battle-arena-production-web-555703939808-us-east-1-an
+  CLOUDFRONT_DISTRIBUTION_ID: E1D1NEBK0D9NVR
+  CLOUDFRONT_URL: https://d1khw7zf8fdoya.cloudfront.net
+
+jobs:
+  build:
+    name: Test and build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Require the main branch
+        run: |
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "::error::Deployments are only allowed from main (selected: $GITHUB_REF)."
+            exit 1
+          fi
+
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Test
+        run: npm test
+
+      - name: Build for production
+        env:
+          # Optional repository variable. Leave unset until the API is deployed.
+          VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL }}
+        run: |
+          if [ -n "$VITE_API_BASE_URL" ]; then
+            case "$VITE_API_BASE_URL" in
+              *localhost* | *127.0.0.1*)
+                echo "::error::VITE_API_BASE_URL must not point to a local address."
+                exit 1
+                ;;
+              https://*) ;;
+              *)
+                echo "::error::VITE_API_BASE_URL must start with https://"
+                exit 1
+                ;;
+            esac
+          else
+            echo "::notice::VITE_API_BASE_URL is not set: API calls will be same-origin and fail until a backend exists."
+          fi
+          npm run build
+
+      - name: Reject local addresses in the bundle
+        run: |
+          if grep -rEn --include='*.js' --include='*.html' --include='*.css' \
+            '(localhost|127\.0\.0\.1):[0-9]+' dist; then
+            echo "::error::The production bundle contains a local address."
+            exit 1
+          fi
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: web-dist
+          path: dist
+          if-no-files-found: error
+          retention-days: 7
+
+  deploy:
+    name: Upload, invalidate and verify
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # OIDC is granted only to this job, which installs no npm packages.
+    # No GitHub Environment: it would change the OIDC subject.
+    permissions:
+      contents: read
+      id-token: write
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: web-dist
+          path: dist
+
+      - name: Assume the deployment role (OIDC)
+        id: aws
+        uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ env.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+          role-session-name: web-deploy-${{ github.run_id }}
+
+      - name: Explain an OIDC failure
+        if: failure() && steps.aws.outcome == 'failure'
+        run: |
+          echo "AWS rejected the OIDC login for role $AWS_ROLE_ARN."
+          echo "Compare these claims with the role's trust policy (the token itself is never printed):"
+          curl -sS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=sts.amazonaws.com" |
+            node -e '
+              let body = "";
+              process.stdin.on("data", (chunk) => (body += chunk));
+              process.stdin.on("end", () => {
+                try {
+                  const payload = JSON.parse(body).value.split(".")[1];
+                  const claims = JSON.parse(Buffer.from(payload, "base64url").toString("utf8"));
+                  console.log(`  sub: ${claims.sub}`);
+                  console.log(`  aud: ${claims.aud}`);
+                } catch {
+                  console.log("  Could not read the token claims. Check the id-token: write permission.");
+                }
+              });
+            '
+          echo "See docs/AWS_DEPLOYMENT.md, section 'OIDC trust policy'."
+
+      - name: Upload to S3
+        run: bash scripts/deploy/upload-s3.sh dist
+
+      - name: Invalidate CloudFront
+        run: |
+          aws cloudfront create-invalidation \
+            --distribution-id "$CLOUDFRONT_DISTRIBUTION_ID" \
+            --paths '/*' \
+            --query 'Invalidation.{Id:Id,Status:Status}' \
+            --output table
+
+      - name: Verify the public site
+        run: bash scripts/deploy/verify-deployment.sh dist "$CLOUDFRONT_URL"
