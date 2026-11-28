@@ -1,6 +1,8 @@
 import i18n, { normalizeLanguage } from '../../../i18n'
 
-const DEFAULT_BASE_URL = 'http://localhost:8000'
+// The local API is only a development default. A production build without
+// VITE_API_BASE_URL uses same-origin paths and never contains a local address.
+const DEFAULT_BASE_URL = import.meta.env.DEV ? 'http://localhost:8000' : ''
 const DEFAULT_TIMEOUT_MS = 8_000
 const XSRF_COOKIE_NAME = 'XSRF-TOKEN'
 const XSRF_HEADER_NAME = 'X-XSRF-TOKEN'
