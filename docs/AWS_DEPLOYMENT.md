@@ -123,12 +123,17 @@ Builds are not guaranteed identical across machines, so prefer the artifact (`we
 
 Revert the change on `main` and run the workflow again. Old hashed assets remain in the bucket, and `index.html` is replaced.
 
+## CloudFront API integration (CP-08)
+
+See [CLOUDFRONT_API_INTEGRATION.md](./CLOUDFRONT_API_INTEGRATION.md) and `battle-arena-infra/docs/aws/OWNER_MANUAL_AWS_CHECKLIST.md` §4.
+
+Recommended: path behaviours `/api*` and `/sanctum*` to the API Gateway HTTP API on this distribution; leave `VITE_API_BASE_URL` unset for same-origin calls; fix SPA error responses so they do not mask API JSON statuses.
+
 ## Current limitations
 
-- No backend: login, catalog, collection, PvE, PvP and realtime do not work on the public URL.
+- Backend not yet wired on CloudFront (owner CP-08). Until then, login/catalog/PvE/realtime fail on the public URL as expected.
 - Nothing is deleted from the bucket. Old hashed assets and removed public files accumulate; clean them up manually with a more privileged identity if needed.
 - Public files with stable names can stay in browser caches for up to one hour after a deployment.
-- The CloudFront 403/404 mapping returns the app with status 200 for missing files and for any unknown path, including `/api/*`. Before connecting the API, give it its own domain or a dedicated CloudFront behaviour, and revisit this mapping.
-- A cookie-based login needs the web app and API on the same site. The default `cloudfront.net` domain and a separate API domain are cross-site, so custom domains (or an `/api` behaviour on this distribution) will be needed.
+- The CloudFront 403/404 mapping still returns the SPA for unknown paths until the owner applies CP-08 behaviours.
 - The invalidation is requested but not awaited; the verification step waits for the new content instead.
 - Deployment is manual; there is no staging environment.
