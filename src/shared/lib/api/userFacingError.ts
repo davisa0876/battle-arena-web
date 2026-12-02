@@ -14,6 +14,9 @@ export function toUserFacingMessage(error: unknown, fallback: string): string {
     console.error('[api]', error.debugMessage ?? error.message, {
       kind: error.kind,
       status: error.status,
+      code: error.code,
+      correlationId: error.correlationId,
+      blocked: error.blocked,
       cause: error.cause,
     })
 

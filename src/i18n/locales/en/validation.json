@@ -5,5 +5,8 @@
   "passwordMismatch": "Passwords do not match.",
   "avatarRequired": "Choose an image first.",
   "avatarType": "Use a JPG, PNG or WebP image.",
-  "avatarSize": "The image must be {{maxMb}} MB or smaller."
+  "avatarSize": "The image must be {{maxMb}} MB or smaller.",
+  "avatarCannotCompress": "This image cannot be compressed enough for the current upload limit. Please choose a simpler or smaller image.",
+  "avatarDecodeFailed": "We could not read that image. Please try another file.",
+  "avatarTooSmall": "The image must be at least {{min}} pixels on the shortest side."
 }

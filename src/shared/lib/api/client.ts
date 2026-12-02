@@ -1,4 +1,13 @@
 import i18n, { normalizeLanguage } from '../../../i18n'
+import { ApiError } from './apiError'
+import {
+  buildHttpApiError,
+  correlationIdFromHeaders,
+  invalidSuccessBodyError,
+  looksLikeHtml,
+} from './httpError'
+
+export { ApiError, type ApiErrorKind, type ValidationErrors } from './apiError'
 
 // The local API is only a development default. A production build without
 // VITE_API_BASE_URL uses same-origin paths and never contains a local address.
@@ -6,45 +15,6 @@ const DEFAULT_BASE_URL = import.meta.env.DEV ? 'http://localhost:8000' : ''
 const DEFAULT_TIMEOUT_MS = 8_000
 const XSRF_COOKIE_NAME = 'XSRF-TOKEN'
 const XSRF_HEADER_NAME = 'X-XSRF-TOKEN'
-
-export type ValidationErrors = Record<string, string[]>
-
-export type ApiErrorKind = 'timeout' | 'network' | 'validation' | 'http' | 'aborted' | 'unknown'
-
-export class ApiError extends Error {
-  readonly status: number | undefined
-  readonly errors: ValidationErrors
-  readonly kind: ApiErrorKind
-  /** Technical detail for logs only — never render in the UI. */
-  readonly debugMessage: string | undefined
-  override readonly cause: unknown
-
-  constructor(
-    message: string,
-    status?: number,
-    cause?: unknown,
-    errors: ValidationErrors = {},
-    kind: ApiErrorKind = 'unknown',
-    debugMessage?: string,
-  ) {
-    super(message, { cause })
-    this.name = 'ApiError'
-    this.status = status
-    this.cause = cause
-    this.errors = errors
-    this.kind = kind
-    this.debugMessage = debugMessage
-  }
-
-  get isValidation(): boolean {
-    return this.status === 422
-  }
-
-  /** First validation message for a field, if the API reported one. */
-  firstError(field: string): string | undefined {
-    return this.errors[field]?.[0]
-  }
-}
 
 export interface ApiClientOptions {
   baseUrl?: string
@@ -85,46 +55,6 @@ export function readXsrfToken(): string | null {
   }
 
   return null
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
-
-function parseValidationErrors(body: unknown): { message?: string; errors: ValidationErrors } {
-  if (!isRecord(body)) {
-    return { errors: {} }
-  }
-
-  const errors: ValidationErrors = {}
-  if (isRecord(body.errors)) {
-    for (const [field, value] of Object.entries(body.errors)) {
-      if (Array.isArray(value)) {
-        errors[field] = value.filter((item): item is string => typeof item === 'string')
-      } else if (typeof value === 'string') {
-        errors[field] = [value]
-      }
-    }
-  }
-
-  return { message: typeof body.message === 'string' ? body.message : undefined, errors }
-}
-
-function statusMessage(status: number): string {
-  switch (status) {
-    case 401:
-      return i18n.t('errors:unauthenticated')
-    case 403:
-      return i18n.t('errors:forbidden')
-    case 404:
-      return i18n.t('errors:notFound')
-    case 419:
-      return i18n.t('errors:sessionExpired')
-    case 429:
-      return i18n.t('errors:tooManyRequests')
-    default:
-      return status >= 500 ? i18n.t('errors:server') : i18n.t('errors:generic')
-  }
 }
 
 export class ApiClient {
@@ -243,12 +173,32 @@ export class ApiClient {
         signal: combinedSignal,
       })
 
+      const correlationId = correlationIdFromHeaders(response.headers)
+      const text = await response.text()
+      const contentType = response.headers.get('content-type')
+
       if (!response.ok) {
-        throw await this.toApiError(response)
+        throw buildHttpApiError({
+          status: response.status,
+          text,
+          contentType,
+          correlationId,
+        })
       }
 
-      const text = await response.text()
-      return (text === '' ? undefined : JSON.parse(text)) as TResponse
+      if (text === '') {
+        return undefined as TResponse
+      }
+
+      if (looksLikeHtml(text, contentType)) {
+        throw invalidSuccessBodyError(new Error('HTML body on success'), correlationId)
+      }
+
+      try {
+        return JSON.parse(text) as TResponse
+      } catch (cause) {
+        throw invalidSuccessBodyError(cause, correlationId)
+      }
     } catch (error) {
       if (error instanceof ApiError) {
         if (error.status === 401) {
@@ -269,66 +219,11 @@ export class ApiClient {
           `Request timed out after ${this.timeoutMs}ms`,
         )
       }
+      // Only genuine transport failures belong here — never HTTP/HTML/JSON parse issues.
       throw new ApiError(i18n.t('errors:offline'), undefined, error, {}, 'network', 'Network request failed')
     } finally {
       window.clearTimeout(timeoutId)
     }
-  }
-
-  private async toApiError(response: Response): Promise<ApiError> {
-    let parsed: { message?: string; errors: ValidationErrors } = { errors: {} }
-
-    try {
-      parsed = parseValidationErrors(await response.json())
-    } catch {
-      // Non-JSON error body: fall back to the localized status message.
-    }
-
-    if (response.status === 422) {
-      const firstFieldMessage = Object.values(parsed.errors)[0]?.[0]
-      return new ApiError(
-        parsed.message ?? firstFieldMessage ?? i18n.t('errors:validationFailed'),
-        422,
-        undefined,
-        parsed.errors,
-        'validation',
-      )
-    }
-
-    // Auth / session / rate-limit: always use our localized copy (never Laravel English defaults).
-    if ([401, 403, 419, 429].includes(response.status)) {
-      return new ApiError(
-        statusMessage(response.status),
-        response.status,
-        undefined,
-        parsed.errors,
-        'http',
-        `HTTP ${response.status}`,
-      )
-    }
-
-    // 5xx: never surface internal server text to players.
-    if (response.status >= 500) {
-      return new ApiError(
-        i18n.t('errors:server'),
-        response.status,
-        undefined,
-        parsed.errors,
-        'http',
-        `HTTP ${response.status}${parsed.message ? `: ${parsed.message}` : ''}`,
-      )
-    }
-
-    // Other 4xx: prefer deliberate API product copy when present.
-    const safeMessage = parsed.message?.trim() || statusMessage(response.status)
-    return new ApiError(
-      safeMessage,
-      response.status,
-      undefined,
-      parsed.errors,
-      'http',
-      `HTTP ${response.status}`,
-    )
   }
 }
 

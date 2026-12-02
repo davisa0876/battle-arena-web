@@ -225,14 +225,58 @@ describe('ApiClient', () => {
     expect((error as ApiError).cause).toBe(networkError)
   })
 
-  it('throws a friendly offline message when the body is not valid JSON', async () => {
+  it('does not treat HTML or invalid JSON success bodies as network failures', async () => {
     fetchMock.mockResolvedValue(new Response('<html>not json</html>', { status: 200 }))
     const client = new ApiClient({ baseUrl: 'http://api.test' })
 
     await expect(client.get('/api/html')).rejects.toMatchObject({
       name: 'ApiError',
-      kind: 'network',
-      message: 'Unable to connect. Check your connection and try again.',
+      kind: 'invalid_response',
+      message: 'The server returned an unexpected response. Please try again.',
+    })
+  })
+
+  it('maps HTML 403 bodies to a blocked request message (not offline)', async () => {
+    document.cookie = 'XSRF-TOKEN=test-token; path=/'
+    fetchMock.mockResolvedValue(
+      new Response('<html>blocked</html>', {
+        status: 403,
+        headers: { 'Content-Type': 'text/html', 'X-Request-Id': 'trace-1' },
+      }),
+    )
+    const client = new ApiClient({ baseUrl: 'http://api.test' })
+
+    await expect(client.upload('/api/me/avatar', new FormData())).rejects.toMatchObject({
+      kind: 'http',
+      status: 403,
+      blocked: true,
+      correlationId: 'trace-1',
+      message: 'Your request was blocked. Please try a smaller image or different content.',
+    })
+  })
+
+  it('maps JSON 403 to permission forbidden (not WAF blocked)', async () => {
+    fetchMock.mockResolvedValue(
+      new Response(JSON.stringify({ message: 'nope' }), {
+        status: 403,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    )
+
+    await expect(new ApiClient({ baseUrl: 'http://api.test' }).get('/api/secret')).rejects.toMatchObject({
+      status: 403,
+      blocked: false,
+      message: 'You do not have permission to do that.',
+    })
+  })
+
+  it('maps 413 to payload too large', async () => {
+    document.cookie = 'XSRF-TOKEN=test-token; path=/'
+    fetchMock.mockResolvedValue(new Response('', { status: 413 }))
+
+    await expect(new ApiClient({ baseUrl: 'http://api.test' }).upload('/api/me/avatar', new FormData())).rejects.toMatchObject({
+      status: 413,
+      message: 'Your image is too large for the current upload limit. Please choose a smaller image.',
     })
   })
 

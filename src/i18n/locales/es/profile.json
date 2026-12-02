@@ -48,6 +48,8 @@
     "passwordChanged": "Contraseña actualizada.",
     "avatarSection": "Avatar",
     "avatarHint": "JPG, PNG o WebP de hasta {{maxMb}} MB.",
+    "avatarHintEdge": "JPG, PNG o WebP. Redimensionamos y comprimimos antes de subir (límite de borde ≈ {{edgeKb}} KB; máx. del producto {{maxMb}} MB).",
+    "preparing": "Preparando imagen…",
     "chooseFile": "Elegir imagen",
     "selectedFile": "Seleccionado: {{name}}",
     "upload": "Subir avatar",

@@ -48,6 +48,8 @@
     "passwordChanged": "Password updated.",
     "avatarSection": "Avatar",
     "avatarHint": "JPG, PNG or WebP up to {{maxMb}} MB.",
+    "avatarHintEdge": "JPG, PNG or WebP. We resize and compress before upload (edge limit ≈ {{edgeKb}} KB; product max {{maxMb}} MB).",
+    "preparing": "Preparing image…",
     "chooseFile": "Choose image",
     "selectedFile": "Selected: {{name}}",
     "upload": "Upload avatar",
