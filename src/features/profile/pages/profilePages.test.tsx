@@ -16,6 +16,35 @@ import { PublicPlayerProfilePage } from './PublicPlayerProfilePage'
 vi.mock('../api/profile')
 vi.mock('../../collection/api/collection')
 vi.mock('../../auth/api/auth')
+vi.mock('../lib/prepareAvatarImage', () => ({
+  prepareAvatarImage: vi.fn(async (file: File) => ({
+    ok: true as const,
+    file,
+    previewUrl: 'blob:mock-preview',
+    width: 512,
+    height: 512,
+  })),
+}))
+vi.mock('../../../shared/lib/api', async () => {
+  const actual = await vi.importActual<typeof import('../../../shared/lib/api')>('../../../shared/lib/api')
+  return {
+    ...actual,
+    apiClient: {
+      ...actual.apiClient,
+      get: vi.fn(async () => ({
+        data: {
+          avatar: {
+            max_upload_kb: 2048,
+            max_request_body_kb: null,
+            output_dimension: 512,
+            min_dimension: 32,
+            allowed_mime_types: ['image/jpeg', 'image/png', 'image/webp'],
+          },
+        },
+      })),
+    },
+  }
+})
 
 const profile = vi.mocked(profileApi)
 const collection = vi.mocked(collectionApi)
@@ -192,7 +221,7 @@ describe('EditProfilePage', () => {
     const file = new File(['png-bytes'], 'me.png', { type: 'image/png' })
 
     await userEvent.upload(screen.getByLabelText('Choose image'), file)
-    expect(screen.getByText('Selected: me.png')).toBeInTheDocument()
+    expect(await screen.findByText(/Selected: me\.png/)).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Upload avatar' }))
 
     await waitFor(() => expect(profile.uploadAvatar).toHaveBeenCalledWith(file))

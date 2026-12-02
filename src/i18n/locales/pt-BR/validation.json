@@ -5,5 +5,8 @@
   "passwordMismatch": "As senhas não coincidem.",
   "avatarRequired": "Escolha uma imagem primeiro.",
   "avatarType": "Use uma imagem JPG, PNG ou WebP.",
-  "avatarSize": "A imagem deve ter no máximo {{maxMb}} MB."
+  "avatarSize": "A imagem deve ter no máximo {{maxMb}} MB.",
+  "avatarCannotCompress": "Não foi possível comprimir esta imagem o suficiente para o limite atual. Escolha uma imagem mais simples ou menor.",
+  "avatarDecodeFailed": "Não foi possível ler esta imagem. Tente outro arquivo.",
+  "avatarTooSmall": "A imagem deve ter pelo menos {{min}} pixels no lado menor."
 }
