@@ -100,11 +100,20 @@ export function buildHttpApiError(input: {
   const { status, text, contentType, correlationId } = input
   const html = looksLikeHtml(text, contentType)
   const parsed = html ? { errors: {} as ValidationErrors } : parseApiErrorBody(text)
-  const hasJsonEnvelope =
+  // App denials usually return JSON (even `{}`). Edge/WAF blocks tend to be HTML or empty non-JSON.
+  // Do not treat every empty-message 403 as a security block.
+  const looksLikeJson =
     !html &&
-    Boolean(text.trim()) &&
-    (parsed.message !== undefined || Object.keys(parsed.errors).length > 0 || parsed.code !== undefined)
-  const blocked = status === 403 && (html || !hasJsonEnvelope)
+    (/application\/json/i.test(contentType ?? '') ||
+      (() => {
+        try {
+          JSON.parse(text)
+          return true
+        } catch {
+          return false
+        }
+      })())
+  const blocked = status === 403 && (html || !looksLikeJson)
 
   let kind: ApiErrorKind = 'http'
   let message: string

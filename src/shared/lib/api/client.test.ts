@@ -139,7 +139,7 @@ describe('ApiClient', () => {
 
     fetchMock.mockImplementationOnce(async () => jsonResponse({}, { status: 503 }))
     await expect(client.get('/api/x')).rejects.toMatchObject({
-      message: resources.fr.errors.server,
+      message: resources.fr.errors.serviceUnavailable,
       status: 503,
       kind: 'http',
     })
@@ -576,7 +576,10 @@ describe('ApiClient credentials, CSRF and mutations', () => {
     const client = new ApiClient({ baseUrl: 'http://api.test' })
 
     fetchMock.mockImplementationOnce(async () => jsonResponse({}, { status: 403 }))
-    await expect(client.get('/api/x')).rejects.toMatchObject({ message: resources.en.errors.forbidden })
+    await expect(client.get('/api/x')).rejects.toMatchObject({
+      message: resources.en.errors.forbidden,
+      blocked: false,
+    })
 
     fetchMock.mockImplementationOnce(async () => jsonResponse({}, { status: 429 }))
     await expect(client.get('/api/x')).rejects.toMatchObject({ message: resources.en.errors.tooManyRequests })
