@@ -3,7 +3,7 @@
 Manual deployment of the React build to S3 and CloudFront with GitHub Actions.
 Workflow: [`.github/workflows/deploy-aws.yml`](../.github/workflows/deploy-aws.yml) (**Deploy web to AWS**).
 
-The first deployment validates **frontend hosting, static assets and SPA routing only**. The API and WebSocket backends are not deployed yet.
+Static hosting (S3 + CloudFront SPA) is **already deployed**. Realtime WebSocket is **CREATE_COMPLETE**. Laravel API Lambdas have been used for migrate/init; **CloudFront `/api*` path routing (CP-08) and full production smoke remain pending**. See infra `docs/aws/AWS_DEPLOYMENT_CHECKPOINT.md`.
 
 ## Existing AWS resources
 

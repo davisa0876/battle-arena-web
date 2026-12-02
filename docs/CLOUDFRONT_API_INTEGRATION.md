@@ -1,16 +1,16 @@
 # CloudFront API integration (CP-08)
 
-Status: **engineering prep complete; CloudFront console changes are owner-only.**
+Status: **engineering prep complete; CloudFront console path routing + smoke are owner-only and not yet verified.**
 
-Companion: [AWS_DEPLOYMENT.md](./AWS_DEPLOYMENT.md), API `docs/AWS_SERVERLESS.md`, infra `docs/aws/OWNER_MANUAL_AWS_CHECKLIST.md`.
+Companion: [AWS_DEPLOYMENT.md](./AWS_DEPLOYMENT.md), API `docs/AWS_SERVERLESS.md` / `docs/API_PRODUCTION_DEPLOY.md`, infra `docs/aws/OWNER_MANUAL_AWS_CHECKLIST.md`.
 
 ## Decision (D3)
 
-Route `/api/*` and `/sanctum/*` through the **existing** CloudFront distribution (no second distribution). WebSocket stays on API Gateway (`wss://…`); clients receive `ws_url` with each ticket.
+Route `/api/*` and `/sanctum/*` through the **existing** CloudFront distribution (no second distribution, no extra paid CDN). WebSocket stays on API Gateway (`wss://…`); clients receive `ws_url` with each ticket.
 
 ## Why the SPA error mapping must change
 
-Today, CloudFront maps 403/404 → `index.html` (SPA). If `/api/*` uses that mapping, Laravel 404/403 responses become HTML with status 200 and break clients.
+CloudFront maps 403/404 → `index.html` (SPA) on the default behaviour. If `/api/*` uses that mapping, Laravel 404/403 responses become HTML with status 200 and break clients.
 
 **Required:** API/sanctum behaviours must **not** use the SPA error mapping. Prefer CachingDisabled + direct API origin responses. Keep SPA fallback only on the default behaviour, ideally via a viewer-request rewrite that skips paths starting with `/api` and `/sanctum` and skips hashed `/assets/`.
 
@@ -19,7 +19,7 @@ Today, CloudFront maps 403/404 → `index.html` (SPA). If `/api/*` uses that map
 | Setting | Production value |
 |---|---|
 | `VITE_API_BASE_URL` | **Unset** (same-origin `/api`… under CloudFront) |
-| Cookie auth | Same site as the page origin |
+| Cookie auth | Same site as the page origin (`SESSION_SECURE_COOKIE=true`) |
 | WebSocket | From API ticket payload (`ws_url`), not a Vite env |
 
 Rebuild/redeploy web after CloudFront behaviours exist.
@@ -28,12 +28,19 @@ Rebuild/redeploy web after CloudFront behaviours exist.
 
 | Parameter | Guidance |
 |---|---|
-| `AppUrl` | `https://<cloudfront-or-custom-host>` |
+| `AppUrl` | `https://d1khw7zf8fdoya.cloudfront.net` (or custom host) |
 | `FrontendOrigins` | Same origin(s), comma-separated `https://…` |
-| `PublicWebSocketUrl` | Realtime stack `WebSocketUri` output (`wss://…`) |
-| Sanctum | `SANCTUM_STATEFUL_DOMAINS` must include the browser host (set via env in template Globals or a follow-up parameter if needed) |
+| `PublicWebSocketUrl` | Realtime `wss://3sz6nrg8e9.execute-api.us-east-1.amazonaws.com/prod` |
+| `SanctumStatefulDomains` | Browser host only (`d1khw7zf8fdoya.cloudfront.net`) |
+| `OpenApiServerUrl` | HTTP API **execute-api** origin (not CloudFront) for Swagger Try-it-out |
 
 If cookie sessions fail while bearer works, check SameSite, secure cookies, and stateful domains before changing CORS.
+
+## Swagger / OpenAPI via CloudFront
+
+- Until CP-08 is verified, document and test Try-it-out against the execute-api origin.
+- After path routing works, browser clients use same-origin `/api`; Swagger UI may still point at execute-api via `OPENAPI_SERVER_URL` unless the owner deliberately changes it.
+- Do not publicly enable/disable production API docs without approval (`API_DOCS_ENABLED`).
 
 ## Mobile
 
@@ -42,7 +49,8 @@ Bearer tokens are unaffected by CloudFront path routing. Point the mobile API ba
 ## Validation (after owner wiring)
 
 1. `GET /api/health` through CloudFront → JSON 200 (not `index.html`).
-2. `GET /api/missing-route-example` → JSON 404 with API envelope (not SPA).
-3. Web cookie login + CSRF.
+2. Unknown `/api/…` → JSON 404 with API envelope (not SPA).
+3. Web cookie login + CSRF (`/sanctum/csrf-cookie`).
 4. Mobile bearer login.
 5. SPA deep links (`/creatures`, `/login`) still load `index.html`.
+6. Optional: `/api/documentation` / `/api/swagger.json` only if docs remain enabled.
